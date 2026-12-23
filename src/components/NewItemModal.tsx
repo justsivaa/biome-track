@@ -2,10 +2,7 @@ import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useTrackerStore } from "../store/useTrackerStore";
 import {
-  CATEGORIES,
-  PRIORITIES,
   PRIORITY_COLORS,
-  STATUSES,
   STATUS_COLORS,
 } from "../types/models";
 import { DatePicker } from "./DatePicker";
@@ -47,7 +44,7 @@ function todayIsoDate(): string {
 }
 
 export const NewItemModal: React.FC = () => {
-  const { showNewModal, setShowNewModal, createItem, prefs, modules, filters, addModule } =
+  const { showNewModal, setShowNewModal, createItem, prefs, modules, statuses, priorities, categories, filters, addModule } =
     useTrackerStore();
   const [taskText, setTaskText] = useState("");
   const [category, setCategory] = useState(prefs.defaultCategory);
@@ -165,10 +162,10 @@ export const NewItemModal: React.FC = () => {
                   fullWidth
                   size="sm"
                   value={status}
-                  options={STATUSES.map((s) => ({
+                  options={statuses.map((s) => ({
                     value: s,
                     label: s,
-                    dotColor: STATUS_COLORS[s]?.color,
+                    dotColor: STATUS_COLORS[s]?.color || "var(--text-muted)",
                   }))}
                   onChange={updateStatus}
                 />
@@ -180,10 +177,10 @@ export const NewItemModal: React.FC = () => {
                   fullWidth
                   size="sm"
                   value={priority}
-                  options={PRIORITIES.map((p) => ({
+                  options={priorities.map((p) => ({
                     value: p,
                     label: p,
-                    dotColor: PRIORITY_COLORS[p],
+                    dotColor: PRIORITY_COLORS[p] || "var(--text-muted)",
                   }))}
                   onChange={updatePriority}
                 />
@@ -195,7 +192,7 @@ export const NewItemModal: React.FC = () => {
                   fullWidth
                   size="sm"
                   value={category}
-                  options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  options={categories.map((c) => ({ value: c, label: c }))}
                   onChange={updateCategory}
                 />
               </div>

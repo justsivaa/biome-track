@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../services/api";
+import { CATEGORIES, PRIORITIES, STATUSES } from "../types/models";
 import type {
   AnalyticsSummary,
   GroupByOption,
@@ -77,6 +78,9 @@ interface TrackerStore {
   savedViews: SavedView[];
   modules: string[];
   modulePrefixes: Record<string, string>;
+  statuses: string[];
+  priorities: string[];
+  categories: string[];
   analytics: AnalyticsSummary | null;
 
   viewMode: ViewMode;
@@ -112,6 +116,13 @@ interface TrackerStore {
   renameModule: (oldName: string, newName: string, prefix?: string) => Promise<void>;
   removeModule: (name: string) => void;
   reorderModules: (fromIndex: number, toIndex: number) => void;
+
+  addStatus: (name: string) => void;
+  removeStatus: (name: string) => void;
+  addPriority: (name: string) => void;
+  removePriority: (name: string) => void;
+  addCategory: (name: string) => void;
+  removeCategory: (name: string) => void;
 
   setFilter: (patch: Partial<FilterState>) => Promise<void>;
   resetFilters: () => Promise<void>;
@@ -229,6 +240,46 @@ const loadPrefs = (): AppPreferences => {
   return defaults;
 };
 
+const TAXONOMIES_KEY = "biometrack_taxonomies_v1";
+
+interface Taxonomies {
+  statuses: string[];
+  priorities: string[];
+  categories: string[];
+}
+
+function loadTaxonomies(): Taxonomies {
+  const defaults: Taxonomies = {
+    statuses: [...STATUSES],
+    priorities: [...PRIORITIES],
+    categories: [...CATEGORIES],
+  };
+  try {
+    const raw = localStorage.getItem(TAXONOMIES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Taxonomies>;
+      return {
+        statuses: Array.isArray(parsed.statuses) && parsed.statuses.length ? parsed.statuses : defaults.statuses,
+        priorities: Array.isArray(parsed.priorities) && parsed.priorities.length ? parsed.priorities : defaults.priorities,
+        categories: Array.isArray(parsed.categories) && parsed.categories.length ? parsed.categories : defaults.categories,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return defaults;
+}
+
+function saveTaxonomies(tax: Taxonomies): void {
+  try {
+    localStorage.setItem(TAXONOMIES_KEY, JSON.stringify(tax));
+  } catch {
+    // ignore
+  }
+}
+
+const initialTax = loadTaxonomies();
+
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useTrackerStore = create<TrackerStore>((set, get) => ({
@@ -239,6 +290,9 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   savedViews: [],
   modules: ["General"],
   modulePrefixes: {},
+  statuses: initialTax.statuses,
+  priorities: initialTax.priorities,
+  categories: initialTax.categories,
   analytics: null,
 
   viewMode: "table",
@@ -348,9 +402,15 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
   setTheme: (theme) => {
+    const root = document.documentElement;
+    root.classList.add("theme-switching");
     localStorage.setItem("biometrack_theme", theme);
-    document.documentElement.setAttribute("data-theme", theme);
+    root.setAttribute("data-theme", theme);
+    void root.offsetHeight;
     set({ theme });
+    requestAnimationFrame(() => {
+      root.classList.remove("theme-switching");
+    });
   },
 
   setPrefs: (patch) => {
@@ -452,6 +512,71 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
     next.splice(toIndex, 0, moved);
     saveModules(activeProjectId, next);
     set({ modules: next });
+  },
+
+
+  addStatus: (name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const { statuses, priorities, categories } = get();
+    if (statuses.some((s) => s.toLowerCase() === clean.toLowerCase())) return;
+    const next = [...statuses, clean];
+    saveTaxonomies({ statuses: next, priorities, categories });
+    set({ statuses: next });
+    get().notify(`Added status "${clean}"`);
+  },
+
+  removeStatus: (name) => {
+    if (name === "Done") return;
+    const { statuses, priorities, categories, prefs, filters } = get();
+    if (statuses.length <= 1) return;
+    const next = statuses.filter((s) => s !== name);
+    saveTaxonomies({ statuses: next, priorities, categories });
+    set({ statuses: next });
+    if (prefs.defaultStatus === name) get().setPrefs({ defaultStatus: next[0] });
+    if (filters.status === name) void get().setFilter({ status: "All" });
+  },
+
+  addPriority: (name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const { statuses, priorities, categories } = get();
+    if (priorities.some((p) => p.toLowerCase() === clean.toLowerCase())) return;
+    const next = [...priorities, clean];
+    saveTaxonomies({ statuses, priorities: next, categories });
+    set({ priorities: next });
+    get().notify(`Added priority "${clean}"`);
+  },
+
+  removePriority: (name) => {
+    const { statuses, priorities, categories, prefs, filters } = get();
+    if (priorities.length <= 1) return;
+    const next = priorities.filter((p) => p !== name);
+    saveTaxonomies({ statuses, priorities: next, categories });
+    set({ priorities: next });
+    if (prefs.defaultPriority === name) get().setPrefs({ defaultPriority: next[0] });
+    if (filters.priority === name) void get().setFilter({ priority: "All" });
+  },
+
+  addCategory: (name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    const { statuses, priorities, categories } = get();
+    if (categories.some((c) => c.toLowerCase() === clean.toLowerCase())) return;
+    const next = [...categories, clean];
+    saveTaxonomies({ statuses, priorities, categories: next });
+    set({ categories: next });
+    get().notify(`Added category "${clean}"`);
+  },
+
+  removeCategory: (name) => {
+    const { statuses, priorities, categories, prefs, filters } = get();
+    if (categories.length <= 1) return;
+    const next = categories.filter((c) => c !== name);
+    saveTaxonomies({ statuses, priorities, categories: next });
+    set({ categories: next });
+    if (prefs.defaultCategory === name) get().setPrefs({ defaultCategory: next[0] });
+    if (filters.category === name) void get().setFilter({ category: "All" });
   },
 
   setFilter: async (patch) => {

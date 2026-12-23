@@ -1,18 +1,12 @@
 import React, { useState } from "react";
-import { Database, FileSpreadsheet, FileText, Moon, Sun, Trash2, X } from "lucide-react";
+import { Database, FileSpreadsheet, FileText, Moon, Plus, Sun, Trash2, X } from "lucide-react";
 import { api, isTauriRuntime } from "../services/api";
 import {
   useTrackerStore,
   type FontOption,
   type ScaleOption,
 } from "../store/useTrackerStore";
-import {
-  CATEGORIES,
-  PRIORITIES,
-  PRIORITY_COLORS,
-  STATUSES,
-  STATUS_COLORS,
-} from "../types/models";
+import { PRIORITY_COLORS, STATUS_COLORS } from "../types/models";
 import { Dropdown } from "./Dropdown";
 
 const FONT_OPTIONS: { value: FontOption; label: string }[] = [
@@ -38,6 +32,15 @@ export const SettingsModal: React.FC = () => {
     setTheme,
     prefs,
     setPrefs,
+    statuses,
+    priorities,
+    categories,
+    addStatus,
+    removeStatus,
+    addPriority,
+    removePriority,
+    addCategory,
+    removeCategory,
     activeProjectId,
     init,
     askConfirm,
@@ -45,6 +48,9 @@ export const SettingsModal: React.FC = () => {
   } = useTrackerStore();
 
   const [exportLog, setExportLog] = useState("");
+  const [newStatus, setNewStatus] = useState("");
+  const [newPriority, setNewPriority] = useState("");
+  const [newCategory, setNewCategory] = useState("");
 
   if (!showSettingsModal) return null;
 
@@ -102,7 +108,11 @@ export const SettingsModal: React.FC = () => {
 
   return (
     <div className="modal-backdrop" onClick={() => setShowSettingsModal(false)}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        style={{ width: 580, maxHeight: "86vh", display: "flex", flexDirection: "column" }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <span>Settings</span>
           <button
@@ -113,7 +123,7 @@ export const SettingsModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="modal-body" style={{ gap: 16 }}>
+        <div className="modal-body" style={{ gap: 18, overflowY: "auto" }}>
           {/* Appearance */}
           <div>
             <div className="field-label" style={{ marginBottom: 4 }}>
@@ -209,6 +219,144 @@ export const SettingsModal: React.FC = () => {
             </div>
           </div>
 
+          {/* Custom Task Fields */}
+          <div>
+            <div className="field-label" style={{ marginBottom: 10 }}>
+              Task Options (Status, Priority, Category)
+            </div>
+
+            {/* Statuses */}
+            <div className="taxonomy-block">
+              <div className="taxonomy-head">Statuses</div>
+              <div className="taxonomy-chips">
+                {statuses.map((s) => (
+                  <span key={s} className="taxonomy-chip">
+                    <span
+                      className="status-dot"
+                      style={{ background: STATUS_COLORS[s]?.color || "var(--text-muted)" }}
+                    />
+                    <span>{s}</span>
+                    {s !== "Done" && statuses.length > 1 && (
+                      <button
+                        type="button"
+                        className="taxonomy-remove"
+                        onClick={() => removeStatus(s)}
+                        title={`Remove ${s}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              <form
+                className="taxonomy-add"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newStatus.trim()) return;
+                  addStatus(newStatus);
+                  setNewStatus("");
+                }}
+              >
+                <input
+                  className="input-field input-compact"
+                  placeholder="Add status..."
+                  value={newStatus}
+                  onChange={(e) => setNewStatus(e.target.value)}
+                />
+                <button type="submit" className="btn" style={{ height: 30 }}>
+                  <Plus size={12} /> Add
+                </button>
+              </form>
+            </div>
+
+            {/* Priorities */}
+            <div className="taxonomy-block">
+              <div className="taxonomy-head">Priorities</div>
+              <div className="taxonomy-chips">
+                {priorities.map((p) => (
+                  <span key={p} className="taxonomy-chip">
+                    <span
+                      className="status-dot"
+                      style={{ background: PRIORITY_COLORS[p] || "var(--text-muted)" }}
+                    />
+                    <span>{p}</span>
+                    {priorities.length > 1 && (
+                      <button
+                        type="button"
+                        className="taxonomy-remove"
+                        onClick={() => removePriority(p)}
+                        title={`Remove ${p}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              <form
+                className="taxonomy-add"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newPriority.trim()) return;
+                  addPriority(newPriority);
+                  setNewPriority("");
+                }}
+              >
+                <input
+                  className="input-field input-compact"
+                  placeholder="Add priority..."
+                  value={newPriority}
+                  onChange={(e) => setNewPriority(e.target.value)}
+                />
+                <button type="submit" className="btn" style={{ height: 30 }}>
+                  <Plus size={12} /> Add
+                </button>
+              </form>
+            </div>
+
+            {/* Categories */}
+            <div className="taxonomy-block">
+              <div className="taxonomy-head">Categories</div>
+              <div className="taxonomy-chips">
+                {categories.map((c) => (
+                  <span key={c} className="taxonomy-chip">
+                    <span>{c}</span>
+                    {categories.length > 1 && (
+                      <button
+                        type="button"
+                        className="taxonomy-remove"
+                        onClick={() => removeCategory(c)}
+                        title={`Remove ${c}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+              <form
+                className="taxonomy-add"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newCategory.trim()) return;
+                  addCategory(newCategory);
+                  setNewCategory("");
+                }}
+              >
+                <input
+                  className="input-field input-compact"
+                  placeholder="Add category..."
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                />
+                <button type="submit" className="btn" style={{ height: 30 }}>
+                  <Plus size={12} /> Add
+                </button>
+              </form>
+            </div>
+          </div>
+
           {/* New Task Defaults */}
           <div>
             <div className="field-label" style={{ marginBottom: 4 }}>
@@ -220,10 +368,10 @@ export const SettingsModal: React.FC = () => {
                 size="sm"
                 align="right"
                 value={prefs.defaultStatus}
-                options={STATUSES.map((s) => ({
+                options={statuses.map((s) => ({
                   value: s,
                   label: s,
-                  dotColor: STATUS_COLORS[s]?.color,
+                  dotColor: STATUS_COLORS[s]?.color || "var(--text-muted)",
                 }))}
                 onChange={(v) => setPrefs({ defaultStatus: v })}
               />
@@ -234,10 +382,10 @@ export const SettingsModal: React.FC = () => {
                 size="sm"
                 align="right"
                 value={prefs.defaultPriority}
-                options={PRIORITIES.map((p) => ({
+                options={priorities.map((p) => ({
                   value: p,
                   label: p,
-                  dotColor: PRIORITY_COLORS[p],
+                  dotColor: PRIORITY_COLORS[p] || "var(--text-muted)",
                 }))}
                 onChange={(v) => setPrefs({ defaultPriority: v })}
               />
@@ -248,7 +396,7 @@ export const SettingsModal: React.FC = () => {
                 size="sm"
                 align="right"
                 value={prefs.defaultCategory}
-                options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                options={categories.map((c) => ({ value: c, label: c }))}
                 onChange={(v) => setPrefs({ defaultCategory: v })}
               />
             </div>

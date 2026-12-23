@@ -13,10 +13,7 @@ import {
 import { api } from "../services/api";
 import { useTrackerStore } from "../store/useTrackerStore";
 import {
-  CATEGORIES,
-  PRIORITIES,
   PRIORITY_COLORS,
-  STATUSES,
   STATUS_COLORS,
 } from "../types/models";
 import { DatePicker } from "./DatePicker";
@@ -29,6 +26,9 @@ export const InspectorPanel: React.FC = () => {
     updateItem,
     deleteItem,
     modules,
+    statuses,
+    priorities,
+    categories,
     addModule,
     askConfirm,
     notify,
@@ -157,10 +157,10 @@ export const InspectorPanel: React.FC = () => {
               fullWidth
               size="sm"
               value={item.status}
-              options={STATUSES.map((s) => ({
+              options={statuses.map((s) => ({
                 value: s,
                 label: s,
-                dotColor: STATUS_COLORS[s]?.color,
+                dotColor: STATUS_COLORS[s]?.color || "var(--text-muted)",
               }))}
               onChange={(v) => commitField({ status: v })}
             />
@@ -171,10 +171,10 @@ export const InspectorPanel: React.FC = () => {
               fullWidth
               size="sm"
               value={item.priority}
-              options={PRIORITIES.map((p) => ({
+              options={priorities.map((p) => ({
                 value: p,
                 label: p,
-                dotColor: PRIORITY_COLORS[p],
+                dotColor: PRIORITY_COLORS[p] || "var(--text-muted)",
               }))}
               onChange={(v) => commitField({ priority: v })}
             />
@@ -185,7 +185,7 @@ export const InspectorPanel: React.FC = () => {
               fullWidth
               size="sm"
               value={item.category}
-              options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+              options={categories.map((c) => ({ value: c, label: c }))}
               onChange={(v) => commitField({ category: v })}
             />
           </div>

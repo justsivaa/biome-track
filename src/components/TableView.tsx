@@ -9,10 +9,7 @@ import {
 } from "lucide-react";
 import { useTrackerStore } from "../store/useTrackerStore";
 import {
-  CATEGORIES,
-  PRIORITIES,
   PRIORITY_COLORS,
-  STATUSES,
   STATUS_COLORS,
   type TrackerItem,
 } from "../types/models";
@@ -26,6 +23,9 @@ export const TableView: React.FC = () => {
     groupBy,
     prefs,
     modules,
+    statuses,
+    priorities,
+    categories,
     selectedItemId,
     selectItem,
     updateItem,
@@ -113,10 +113,10 @@ export const TableView: React.FC = () => {
               size="sm"
               value=""
               placeholder="Set Status"
-              options={STATUSES.map((s) => ({
+              options={statuses.map((s) => ({
                 value: s,
                 label: s,
-                dotColor: STATUS_COLORS[s]?.color,
+                dotColor: STATUS_COLORS[s]?.color || "var(--text-muted)",
               }))}
               onChange={(v) => void bulkUpdate({ status: v })}
             />
@@ -124,10 +124,10 @@ export const TableView: React.FC = () => {
               size="sm"
               value=""
               placeholder="Set Priority"
-              options={PRIORITIES.map((p) => ({
+              options={priorities.map((p) => ({
                 value: p,
                 label: p,
-                dotColor: PRIORITY_COLORS[p],
+                dotColor: PRIORITY_COLORS[p] || "var(--text-muted)",
               }))}
               onChange={(v) => void bulkUpdate({ priority: v })}
             />
@@ -209,7 +209,7 @@ export const TableView: React.FC = () => {
                 {group.rows.map((item) => {
                   const isSelected = item.id === selectedItemId;
                   const isChecked = checkedIds.includes(item.id);
-                  const stColor = STATUS_COLORS[item.status] || STATUS_COLORS["To Do"];
+                  const stColor = STATUS_COLORS[item.status] || { color: "var(--text-secondary)", bg: "var(--bg-subtle)" };
 
                   return (
                     <tr
@@ -262,7 +262,7 @@ export const TableView: React.FC = () => {
                         <Dropdown
                           size="pill"
                           value={item.category}
-                          options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+                          options={categories.map((c) => ({ value: c, label: c }))}
                           onChange={(val) => void updateItem(item.id, { category: val })}
                         />
                       </td>
@@ -270,10 +270,10 @@ export const TableView: React.FC = () => {
                         <Dropdown
                           size="pill"
                           value={item.priority}
-                          options={PRIORITIES.map((p) => ({
+                          options={priorities.map((p) => ({
                             value: p,
                             label: p,
-                            dotColor: PRIORITY_COLORS[p],
+                            dotColor: PRIORITY_COLORS[p] || "var(--text-muted)",
                           }))}
                           onChange={(val) => void updateItem(item.id, { priority: val })}
                         />
@@ -283,10 +283,10 @@ export const TableView: React.FC = () => {
                           size="pill"
                           pillStyle={stColor}
                           value={item.status}
-                          options={STATUSES.map((s) => ({
+                          options={statuses.map((s) => ({
                             value: s,
                             label: s,
-                            dotColor: STATUS_COLORS[s]?.color,
+                            dotColor: STATUS_COLORS[s]?.color || "var(--text-muted)",
                           }))}
                           onChange={(val) => void updateItem(item.id, { status: val })}
                         />

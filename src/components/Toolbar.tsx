@@ -4,15 +4,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauriRuntime } from "../services/api";
 import { useTrackerStore } from "../store/useTrackerStore";
 import {
-  CATEGORIES,
-  PRIORITIES,
   PRIORITY_COLORS,
   type GroupByOption,
 } from "../types/models";
 import { Dropdown } from "./Dropdown";
 import { Titlebar } from "./Titlebar";
-
-const QUICK_STATUSES = ["All", "To Do", "In Progress", "In Review", "On Hold", "Done"];
 
 export const Toolbar: React.FC = () => {
   const {
@@ -106,6 +102,9 @@ export const FilterBar: React.FC = () => {
     groupBy,
     setGroupBy,
     modules,
+    statuses,
+    priorities,
+    categories,
   } = useTrackerStore();
 
   if (viewMode !== "table") return null;
@@ -121,7 +120,7 @@ export const FilterBar: React.FC = () => {
     <div className="filter-bar">
       <div className="filter-controls">
         <div className="segmented-tabs">
-          {QUICK_STATUSES.map((st) => (
+          {["All", ...statuses].map((st) => (
             <button
               key={st}
               type="button"
@@ -139,7 +138,7 @@ export const FilterBar: React.FC = () => {
           value={filters.category}
           options={[
             { value: "All", label: "All" },
-            ...CATEGORIES.map((c) => ({ value: c, label: c })),
+            ...categories.map((c) => ({ value: c, label: c })),
           ]}
           onChange={(v) => void setFilter({ category: v })}
         />
@@ -150,10 +149,10 @@ export const FilterBar: React.FC = () => {
           value={filters.priority}
           options={[
             { value: "All", label: "All" },
-            ...PRIORITIES.map((p) => ({
+            ...priorities.map((p) => ({
               value: p,
               label: p,
-              dotColor: PRIORITY_COLORS[p],
+              dotColor: PRIORITY_COLORS[p] || "var(--text-muted)",
             })),
           ]}
           onChange={(v) => void setFilter({ priority: v })}
