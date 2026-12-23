@@ -33,7 +33,14 @@ fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
             key TEXT NOT NULL,
             client_name TEXT NOT NULL DEFAULT '',
             description TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            updated_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS app_kv (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            updated_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS releases (
@@ -137,6 +144,7 @@ fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
         ",
     )?;
     let _ = conn.execute("ALTER TABLE items ADD COLUMN deleted_at TEXT", []);
+    let _ = conn.execute("ALTER TABLE projects ADD COLUMN updated_at TEXT", []);
     Ok(())
 }
 

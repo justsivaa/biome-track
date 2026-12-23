@@ -1,7 +1,7 @@
 [package]
 name = "biome-track"
 version = "1.0.0"
-description = "Local-first native desktop task and work tracker"
+description = "Local-first native desktop task tracker"
 authors = ["Biome Track"]
 edition = "2021"
 
