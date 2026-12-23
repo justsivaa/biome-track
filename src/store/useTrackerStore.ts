@@ -29,6 +29,14 @@ const SCALE_MAP: Record<ScaleOption, string> = {
   xl: "1.15",
 };
 
+function todayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 function applyAppearance(prefs: AppPreferences) {
   const root = document.documentElement;
   root.style.setProperty("--font-sans", FONT_MAP[prefs.fontFamily] || FONT_MAP.Inter);
@@ -68,6 +76,7 @@ interface TrackerStore {
   binItems: TrackerItem[];
   savedViews: SavedView[];
   modules: string[];
+  modulePrefixes: Record<string, string>;
   analytics: AnalyticsSummary | null;
 
   viewMode: ViewMode;
@@ -99,8 +108,8 @@ interface TrackerStore {
   setTheme: (theme: "light" | "dark") => void;
   setPrefs: (patch: Partial<AppPreferences>) => void;
 
-  addModule: (name: string) => void;
-  renameModule: (oldName: string, newName: string) => Promise<void>;
+  addModule: (name: string, prefix?: string) => void;
+  renameModule: (oldName: string, newName: string, prefix?: string) => Promise<void>;
   removeModule: (name: string) => void;
   reorderModules: (fromIndex: number, toIndex: number) => void;
 
@@ -161,6 +170,25 @@ const DEFAULT_FILTERS: FilterState = {
 };
 
 const MODULES_KEY = (projectId: string) => `biometrack_modules_${projectId}`;
+const MODULE_PREFIXES_KEY = (projectId: string) => `biometrack_module_prefixes_${projectId}`;
+
+function loadModulePrefixes(projectId: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(MODULE_PREFIXES_KEY(projectId));
+    if (raw) return JSON.parse(raw) as Record<string, string>;
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function saveModulePrefixes(projectId: string, prefixes: Record<string, string>): void {
+  try {
+    localStorage.setItem(MODULE_PREFIXES_KEY(projectId), JSON.stringify(prefixes));
+  } catch {
+    // ignore
+  }
+}
 
 function loadModules(projectId: string): string[] {
   try {
@@ -210,6 +238,7 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   binItems: [],
   savedViews: [],
   modules: ["General"],
+  modulePrefixes: {},
   analytics: null,
 
   viewMode: "table",
@@ -246,6 +275,7 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
       selectedDetails: null,
       checkedIds: [],
       modules: loadModules(projectId),
+      modulePrefixes: loadModulePrefixes(projectId),
       filters: { ...DEFAULT_FILTERS },
     });
     const savedViews = await api.listSavedViews(projectId);
@@ -330,33 +360,68 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
     set({ prefs: next });
   },
 
-  addModule: (name) => {
+  addModule: (name, prefix) => {
     const clean = name.trim();
     if (!clean) return;
-    const { activeProjectId, modules } = get();
+    const { activeProjectId, modules, modulePrefixes } = get();
     if (modules.some((m) => m.toLowerCase() === clean.toLowerCase())) {
       return;
     }
     const next = [...modules, clean];
     saveModules(activeProjectId, next);
-    set({ modules: next });
+    const nextPrefixes = { ...modulePrefixes };
+    const cleanPrefix = prefix?.trim().toUpperCase();
+    if (cleanPrefix) {
+      nextPrefixes[clean] = cleanPrefix;
+      saveModulePrefixes(activeProjectId, nextPrefixes);
+    }
+    set({ modules: next, modulePrefixes: nextPrefixes });
     get().notify(`Added module "${clean}"`);
   },
 
-  renameModule: async (oldName, newName) => {
+  renameModule: async (oldName, newName, prefix) => {
     const clean = newName.trim();
-    if (!clean || oldName === clean) return;
-    const { activeProjectId, modules, filters } = get();
+    if (!clean) return;
+    const { activeProjectId, modules, modulePrefixes, filters } = get();
+    const cleanPrefix = prefix !== undefined ? prefix.trim().toUpperCase() : undefined;
+    const prevPrefix = modulePrefixes[oldName] || "";
+    const prefixChanged = cleanPrefix !== undefined && cleanPrefix !== prevPrefix;
+    if (oldName === clean && !prefixChanged) return;
+
     const next = Array.from(new Set(modules.map((m) => (m === oldName ? clean : m))));
     saveModules(activeProjectId, next);
-    set({ modules: next });
-    await api.renameModule(activeProjectId, oldName, clean);
+
+    const nextPrefixes = { ...modulePrefixes };
+    if (oldName !== clean) {
+      delete nextPrefixes[oldName];
+    }
+    if (cleanPrefix !== undefined) {
+      if (cleanPrefix) nextPrefixes[clean] = cleanPrefix;
+      else delete nextPrefixes[clean];
+    } else if (prevPrefix) {
+      nextPrefixes[clean] = prevPrefix;
+    }
+    saveModulePrefixes(activeProjectId, nextPrefixes);
+    set({ modules: next, modulePrefixes: nextPrefixes });
+
+    await api.renameModule(
+      activeProjectId,
+      oldName,
+      clean,
+      prefixChanged ? cleanPrefix : undefined
+    );
     if (filters.module === oldName) {
       set((s) => ({ filters: { ...s.filters, module: clean } }));
     }
     await get().refreshItems();
     await get().refreshAnalytics();
-    get().notify(`Renamed module to "${clean}"`);
+    await get().refreshBin();
+    const selId = get().selectedItemId;
+    if (selId) {
+      const details = await api.getItemDetails(selId);
+      set({ selectedDetails: details });
+    }
+    get().notify(`Updated module "${clean}"`);
   },
 
   removeModule: (name) => {
@@ -447,10 +512,19 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
         .find((l) => l.trim().length > 0)
         ?.trim()
         .slice(0, 84) || "Untitled Task";
+    const resolvedDate =
+      payload.dueDate !== undefined
+        ? payload.dueDate
+        : payload.status === "Done"
+          ? todayIsoDate()
+          : null;
+    const modPrefix = get().modulePrefixes[payload.module];
     const created = await api.createItem({
       projectId: activeProjectId,
       title: firstLine,
       ...payload,
+      dueDate: resolvedDate,
+      codePrefix: modPrefix || undefined,
     });
     await get().refreshItems();
     await get().refreshAnalytics();
@@ -459,7 +533,18 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   },
 
   updateItem: async (itemId, patch) => {
-    await api.updateItem(itemId, patch);
+    const nextPatch = { ...patch };
+    if (nextPatch.status !== undefined && nextPatch.dueDate === undefined) {
+      if (nextPatch.status === "Done") {
+        nextPatch.dueDate = todayIsoDate();
+      } else {
+        const existing = get().items.find((i) => i.id === itemId);
+        if (existing?.status === "Done") {
+          nextPatch.dueDate = null;
+        }
+      }
+    }
+    await api.updateItem(itemId, nextPatch);
     await get().refreshItems();
     await get().refreshAnalytics();
     if (get().selectedItemId === itemId) {
@@ -505,7 +590,15 @@ export const useTrackerStore = create<TrackerStore>((set, get) => ({
   bulkUpdate: async (patch) => {
     const { checkedIds } = get();
     if (checkedIds.length === 0) return;
-    const n = await api.bulkUpdateItems({ itemIds: checkedIds, ...patch });
+    let n = checkedIds.length;
+    if (patch.status !== undefined) {
+      const dateVal = patch.status === "Done" ? todayIsoDate() : null;
+      for (const id of checkedIds) {
+        await api.updateItem(id, { ...patch, dueDate: dateVal });
+      }
+    } else {
+      n = await api.bulkUpdateItems({ itemIds: checkedIds, ...patch });
+    }
     set({ checkedIds: [] });
     await get().refreshItems();
     await get().refreshAnalytics();

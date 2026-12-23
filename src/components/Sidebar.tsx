@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   Check,
@@ -35,6 +35,7 @@ export const Sidebar: React.FC = () => {
     analytics,
     binItems,
     modules,
+    modulePrefixes,
     addModule,
     renameModule,
     removeModule,
@@ -57,11 +58,67 @@ export const Sidebar: React.FC = () => {
 
   const [creatingMod, setCreatingMod] = useState(false);
   const [modName, setModName] = useState("");
+  const [modPrefix, setModPrefix] = useState("");
+
   const [renamingMod, setRenamingMod] = useState<string | null>(null);
   const [modRenameText, setModRenameText] = useState("");
+  const [modRenamePrefix, setModRenamePrefix] = useState("");
 
+  // Pointer-based drag-to-reorder (works reliably in Tauri WebView2 & browsers)
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const dragStateRef = useRef<{
+    startIdx: number;
+    startY: number;
+    active: boolean;
+    overIdx: number | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const st = dragStateRef.current;
+      if (!st) return;
+      if (!st.active && Math.abs(e.clientY - st.startY) > 5) {
+        st.active = true;
+        setDragIdx(st.startIdx);
+      }
+      if (!st.active) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const row = el?.closest("[data-module-idx]") as HTMLElement | null;
+      if (row) {
+        const idx = Number(row.dataset.moduleIdx);
+        if (!Number.isNaN(idx)) {
+          st.overIdx = idx;
+          setDragOverIdx(idx);
+        }
+      }
+    };
+
+    const onPointerUp = () => {
+      const st = dragStateRef.current;
+      if (!st) return;
+      if (st.active) {
+        suppressClickRef.current = true;
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 60);
+        if (st.overIdx !== null && st.overIdx !== st.startIdx) {
+          reorderModules(st.startIdx, st.overIdx);
+        }
+      }
+      dragStateRef.current = null;
+      setDragIdx(null);
+      setDragOverIdx(null);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [reorderModules]);
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
 
@@ -108,17 +165,35 @@ export const Sidebar: React.FC = () => {
   const handleCreateModule = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modName.trim()) return;
-    addModule(modName);
+    const cleanPrefix = modPrefix
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 6);
+    addModule(modName.trim(), cleanPrefix || undefined);
     setModName("");
+    setModPrefix("");
     setCreatingMod(false);
+  };
+
+  const startRenameModule = (m: string) => {
+    setRenamingMod(m);
+    setModRenameText(m);
+    setModRenamePrefix(modulePrefixes[m] || "");
   };
 
   const handleRenameModule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!renamingMod || !modRenameText.trim()) return;
-    await renameModule(renamingMod, modRenameText.trim());
+    const cleanPrefix = modRenamePrefix
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 6);
+    await renameModule(renamingMod, modRenameText.trim(), cleanPrefix);
     setRenamingMod(null);
     setModRenameText("");
+    setModRenamePrefix("");
   };
 
   const handleQuickExport = async () => {
@@ -142,7 +217,11 @@ export const Sidebar: React.FC = () => {
   if (sidebarCollapsed) {
     return (
       <aside className="sidebar collapsed">
-        <div className="sidebar-header" style={{ justifyContent: "center" }} data-tauri-drag-region>
+        <div
+          className="sidebar-header"
+          style={{ justifyContent: "center" }}
+          data-tauri-drag-region
+        >
           <button
             className="btn btn-ghost btn-icon"
             onClick={toggleSidebar}
@@ -377,7 +456,7 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
 
-        {/* Modules (Draggable + Editable) */}
+        {/* Modules (Pointer-draggable + Editable Name & Prefix) */}
         <div>
           <div className="sidebar-section-label">
             <span>Modules</span>
@@ -395,21 +474,40 @@ export const Sidebar: React.FC = () => {
             <form
               onSubmit={handleCreateModule}
               style={{
-                marginBottom: 6,
+                marginBottom: 8,
+                padding: 8,
+                borderRadius: 7,
+                border: "1px solid var(--border-hairline)",
+                background: "var(--bg-canvas)",
                 display: "flex",
-                gap: 5,
+                flexDirection: "column",
+                gap: 6,
               }}
             >
               <input
                 className="input-field input-compact"
                 autoFocus
-                placeholder="Module name..."
+                placeholder="Module name"
                 value={modName}
                 onChange={(e) => setModName(e.target.value)}
+                required
               />
-              <button type="submit" className="btn btn-primary" style={{ height: 30, padding: "0 9px" }}>
-                Add
-              </button>
+              <div style={{ display: "flex", gap: 5 }}>
+                <input
+                  className="input-field input-compact mono"
+                  placeholder="Prefix (optional)"
+                  value={modPrefix}
+                  onChange={(e) => setModPrefix(e.target.value.toUpperCase())}
+                  maxLength={6}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ height: 30, padding: "0 10px", flexShrink: 0 }}
+                >
+                  Add
+                </button>
+              </div>
             </form>
           )}
 
@@ -418,88 +516,114 @@ export const Sidebar: React.FC = () => {
               <form
                 key={m}
                 onSubmit={handleRenameModule}
-                style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 4 }}
+                style={{
+                  marginBottom: 6,
+                  padding: 8,
+                  borderRadius: 7,
+                  border: "1px solid var(--border-hairline)",
+                  background: "var(--bg-canvas)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
               >
                 <input
                   className="input-field input-compact"
                   style={{ height: 28, fontSize: 12 }}
                   autoFocus
+                  placeholder="Module name"
                   value={modRenameText}
                   onChange={(e) => setModRenameText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") setRenamingMod(null);
                   }}
+                  required
                 />
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-icon"
-                  style={{ width: 26, height: 26 }}
-                  title="Save"
-                >
-                  <Check size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 24, height: 26 }}
-                  onClick={() => setRenamingMod(null)}
-                  title="Cancel"
-                >
-                  <X size={12} />
-                </button>
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <input
+                    className="input-field input-compact mono"
+                    style={{ height: 28, fontSize: 11.5 }}
+                    placeholder="Prefix (optional)"
+                    value={modRenamePrefix}
+                    onChange={(e) => setModRenamePrefix(e.target.value.toUpperCase())}
+                    maxLength={6}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setRenamingMod(null);
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-icon"
+                    style={{ width: 28, height: 28, flexShrink: 0 }}
+                    title="Save"
+                  >
+                    <Check size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon"
+                    style={{ width: 26, height: 28, flexShrink: 0 }}
+                    onClick={() => setRenamingMod(null)}
+                    title="Cancel"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
               </form>
             ) : (
               <div
                 key={m}
+                data-module-idx={idx}
                 className={`nav-row module-drag-row ${
                   dragOverIdx === idx && dragIdx !== idx ? "is-drag-over" : ""
                 } ${dragIdx === idx ? "is-dragging" : ""}`}
-                draggable
-                onDragStart={(e) => {
-                  setDragIdx(idx);
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData("text/plain", String(idx));
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  if (dragOverIdx !== idx) setDragOverIdx(idx);
-                }}
-                onDragLeave={() => {
-                  if (dragOverIdx === idx) setDragOverIdx(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (dragIdx !== null && dragIdx !== idx) {
-                    reorderModules(dragIdx, idx);
-                  }
-                  setDragIdx(null);
-                  setDragOverIdx(null);
-                }}
-                onDragEnd={() => {
-                  setDragIdx(null);
-                  setDragOverIdx(null);
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  if ((e.target as HTMLElement).closest(".nav-row-actions")) return;
+                  dragStateRef.current = {
+                    startIdx: idx,
+                    startY: e.clientY,
+                    active: false,
+                    overIdx: idx,
+                  };
                 }}
               >
                 <button
+                  type="button"
                   className={`nav-item ${viewMode === "table" && filters.module === m ? "active" : ""}`}
                   onClick={() => {
+                    if (suppressClickRef.current) return;
                     setViewMode("table");
                     void setFilter({
                       module: filters.module === m ? "All" : m,
                     });
                   }}
-                  onDoubleClick={() => {
-                    setRenamingMod(m);
-                    setModRenameText(m);
-                  }}
+                  onDoubleClick={() => startRenameModule(m)}
                 >
                   <span className="nav-item-left">
                     <GripVertical size={11} className="module-drag-handle" />
                     <Layers size={13} />
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {m}
                     </span>
+                    {modulePrefixes[m] && (
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: 9.5,
+                          color: "var(--text-faint)",
+                          flexShrink: 0,
+                        }}
+                      >
+                        {modulePrefixes[m]}
+                      </span>
+                    )}
                   </span>
                   <span className="nav-count">{moduleCount(m)}</span>
                 </button>
@@ -510,10 +634,9 @@ export const Sidebar: React.FC = () => {
                     style={{ width: 22, height: 22 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setRenamingMod(m);
-                      setModRenameText(m);
+                      startRenameModule(m);
                     }}
-                    title="Rename module"
+                    title="Edit module & prefix"
                   >
                     <Pencil size={11} />
                   </button>

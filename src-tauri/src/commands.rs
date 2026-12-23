@@ -384,14 +384,35 @@ pub fn create_item(state: State<'_, AppState>, payload: CreateItemPayload) -> Re
         )
         .map_err(|e| e.to_string())?;
 
+    let prefix = payload
+        .code_prefix
+        .as_deref()
+        .map(|s| s.trim().to_uppercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| project_key.clone());
+
+    let prefix_pat = format!("{}-%", prefix);
+    let mut p_stmt = conn
+        .prepare("SELECT code FROM items WHERE project_id = ?1 AND code LIKE ?2")
+        .map_err(|e| e.to_string())?;
+    let existing_nums: Vec<i64> = p_stmt
+        .query_map(params![payload.project_id, prefix_pat], |r| {
+            let c: String = r.get(0)?;
+            Ok(c.rsplit('-').next().and_then(|n| n.parse::<i64>().ok()).unwrap_or(0))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+    let next_prefix_num = existing_nums.into_iter().max().unwrap_or(0) + 1;
+
     let id = Uuid::new_v4().to_string();
-    let code = format!("{}-{:03}", project_key, next_seq);
+    let code = format!("{}-{:03}", prefix, next_prefix_num);
     let title = payload
         .title
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| derive_title(&payload.feedback));
     let tags_json = serde_json::to_string(&payload.tags.unwrap_or_default()).unwrap_or_else(|_| "[]".to_string());
-    let completed_at = if payload.status == "Completed" {
+    let completed_at = if payload.status == "Done" {
         Some(now.clone())
     } else {
         None
@@ -459,9 +480,9 @@ pub fn update_item(
     let new_tags = payload.tags.unwrap_or_else(|| current.tags.clone());
     let new_archived = payload.is_archived.unwrap_or(current.is_archived);
 
-    let completed_at = if new_status == "Completed" && current.status != "Completed" {
+    let completed_at = if new_status == "Done" && current.status != "Done" {
         Some(now.clone())
-    } else if new_status != "Completed" {
+    } else if new_status != "Done" {
         None
     } else {
         current.completed_at.clone()
@@ -602,6 +623,7 @@ pub fn rename_module(
     project_id: String,
     old_name: String,
     new_name: String,
+    code_prefix: Option<String>,
 ) -> Result<(), String> {
     let clean = new_name.trim();
     if clean.is_empty() {
@@ -610,10 +632,10 @@ pub fn rename_module(
     let conn = state.pool.get().map_err(|e| e.to_string())?;
     let now = Utc::now().to_rfc3339();
     let mut stmt = conn
-        .prepare("SELECT id FROM items WHERE project_id = ?1 AND module = ?2")
+        .prepare("SELECT id, seq_no FROM items WHERE project_id = ?1 AND module = ?2 ORDER BY seq_no ASC")
         .map_err(|e| e.to_string())?;
-    let ids: Vec<String> = stmt
-        .query_map(params![project_id, old_name], |r| r.get(0))
+    let rows: Vec<(String, i64)> = stmt
+        .query_map(params![project_id, old_name], |r| Ok((r.get(0)?, r.get(1)?)))
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
@@ -622,7 +644,23 @@ pub fn rename_module(
         params![clean, now, project_id, old_name],
     )
     .map_err(|e| e.to_string())?;
-    for id in ids {
+
+    if let Some(pref_opt) = code_prefix {
+        let target_prefix = if pref_opt.trim().is_empty() {
+            conn.query_row("SELECT key FROM projects WHERE id = ?1", params![project_id], |r| r.get::<_, String>(0))
+                .unwrap_or_else(|_| "TSK".to_string())
+        } else {
+            pref_opt.trim().to_uppercase()
+        };
+        for (idx, (id, _seq)) in rows.iter().enumerate() {
+            let new_code = format!("{}-{:03}", target_prefix, idx + 1);
+            conn.execute("UPDATE items SET code = ?1 WHERE id = ?2", params![new_code, id])
+                .map_err(|e| e.to_string())?;
+            conn.execute("UPDATE activity_log SET item_code = ?1 WHERE item_id = ?2", params![new_code, id]).ok();
+        }
+    }
+
+    for (id, _) in rows {
         let _ = sync_fts_item(&conn, &id);
     }
     Ok(())
@@ -645,9 +683,9 @@ pub fn bulk_update_items(state: State<'_, AppState>, payload: BulkUpdatePayload)
         let module = payload.module.clone().unwrap_or_else(|| current.module.clone());
         let release_id = payload.release_id.clone().unwrap_or_else(|| current.release_id.clone());
         let archived = payload.is_archived.unwrap_or(current.is_archived);
-        let completed_at = if status == "Completed" && current.status != "Completed" {
+        let completed_at = if status == "Done" && current.status != "Done" {
             Some(now.clone())
-        } else if status != "Completed" {
+        } else if status != "Done" {
             None
         } else {
             current.completed_at.clone()
@@ -1000,12 +1038,12 @@ pub fn get_analytics(state: State<'_, AppState>, project_id: String) -> Result<A
     let count_of = |buckets: &[CountBucket], key: &str| -> i64 {
         buckets.iter().find(|b| b.label == key).map(|b| b.count).unwrap_or(0)
     };
-    let completed = count_of(&by_status, "Completed");
-    let open = count_of(&by_status, "Open");
+    let completed = count_of(&by_status, "Done");
+    let open = count_of(&by_status, "To Do");
     let in_progress = count_of(&by_status, "In Progress");
-    let later = count_of(&by_status, "Later");
+    let later = count_of(&by_status, "On Hold");
     let blocked = count_of(&by_status, "Blocked");
-    let unprioritized = count_of(&by_priority, "Unassigned");
+    let unprioritized = count_of(&by_priority, "None");
     let completion_rate = if total > 0 {
         (completed as f64 / total as f64) * 100.0
     } else {

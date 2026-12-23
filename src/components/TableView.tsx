@@ -192,7 +192,7 @@ export const TableView: React.FC = () => {
                 Module {sortKey === "module" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
               <th style={{ width: 106 }} onClick={() => handleSort("dueDate")}>
-                Due Date {sortKey === "dueDate" ? (sortAsc ? "↑" : "↓") : ""}
+                Completed Date {sortKey === "dueDate" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
             </tr>
           </thead>

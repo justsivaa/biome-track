@@ -209,7 +209,7 @@ export const InspectorPanel: React.FC = () => {
             />
           </div>
           <div className="prop-row">
-            <span className="prop-label">Due Date</span>
+            <span className="prop-label">Completed Date</span>
             <DatePicker
               fullWidth
               size="sm"

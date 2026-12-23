@@ -151,6 +151,7 @@ pub struct CreateItemPayload {
     pub estimate_hours: Option<f64>,
     pub remarks: Option<String>,
     pub tags: Option<Vec<String>>,
+    pub code_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

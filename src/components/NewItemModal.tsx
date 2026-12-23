@@ -11,42 +11,115 @@ import {
 import { DatePicker } from "./DatePicker";
 import { Dropdown } from "./Dropdown";
 
+const LAST_FIELDS_KEY = "biometrack_last_task_fields_v1";
+
+interface LastTaskFields {
+  status?: string;
+  priority?: string;
+  category?: string;
+  module?: string;
+}
+
+function loadLastFields(): LastTaskFields {
+  try {
+    const raw = localStorage.getItem(LAST_FIELDS_KEY);
+    if (raw) return JSON.parse(raw) as LastTaskFields;
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function saveLastFields(fields: LastTaskFields): void {
+  try {
+    localStorage.setItem(LAST_FIELDS_KEY, JSON.stringify(fields));
+  } catch {
+    // ignore
+  }
+}
+
+function todayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export const NewItemModal: React.FC = () => {
-  const { showNewModal, setShowNewModal, createItem, prefs, modules, addModule } =
+  const { showNewModal, setShowNewModal, createItem, prefs, modules, filters, addModule } =
     useTrackerStore();
   const [taskText, setTaskText] = useState("");
   const [category, setCategory] = useState(prefs.defaultCategory);
   const [priority, setPriority] = useState(prefs.defaultPriority);
   const [status, setStatus] = useState(prefs.defaultStatus);
   const [moduleName, setModuleName] = useState(modules[0] || "General");
-  const [dueDate, setDueDate] = useState<string | null>(null);
+  const [completedDate, setCompletedDate] = useState<string | null>(null);
 
   useEffect(() => {
     if (showNewModal) {
-      setCategory(prefs.defaultCategory);
-      setPriority(prefs.defaultPriority);
-      setStatus(prefs.defaultStatus);
-      setModuleName(modules[0] || "General");
+      const saved = loadLastFields();
+      const nextStatus = saved.status || prefs.defaultStatus;
+      const nextPriority = saved.priority || prefs.defaultPriority;
+      const nextCategory = saved.category || prefs.defaultCategory;
+      const nextModule =
+        filters.module && filters.module !== "All" && modules.includes(filters.module)
+          ? filters.module
+          : saved.module && modules.includes(saved.module)
+            ? saved.module
+            : modules[0] || "General";
+
+      setStatus(nextStatus);
+      setPriority(nextPriority);
+      setCategory(nextCategory);
+      setModuleName(nextModule);
+      setCompletedDate(nextStatus === "Done" ? todayIsoDate() : null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showNewModal]);
 
   if (!showNewModal) return null;
 
+  const updateStatus = (val: string) => {
+    setStatus(val);
+    saveLastFields({ status: val, priority, category, module: moduleName });
+    if (val === "Done") {
+      setCompletedDate((prev) => prev || todayIsoDate());
+    } else {
+      setCompletedDate(null);
+    }
+  };
+
+  const updatePriority = (val: string) => {
+    setPriority(val);
+    saveLastFields({ status, priority: val, category, module: moduleName });
+  };
+
+  const updateCategory = (val: string) => {
+    setCategory(val);
+    saveLastFields({ status, priority, category: val, module: moduleName });
+  };
+
+  const updateModule = (val: string) => {
+    setModuleName(val);
+    saveLastFields({ status, priority, category, module: val });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskText.trim()) return;
+    saveLastFields({ status, priority, category, module: moduleName });
     await createItem({
       feedback: taskText.trim(),
       category,
       priority,
       status,
       module: moduleName || "General",
-      dueDate,
+      dueDate: completedDate || (status === "Done" ? todayIsoDate() : null),
       remarks: "",
     });
     setTaskText("");
-    setDueDate(null);
+    setCompletedDate(status === "Done" ? todayIsoDate() : null);
     setShowNewModal(false);
   };
 
@@ -97,7 +170,7 @@ export const NewItemModal: React.FC = () => {
                     label: s,
                     dotColor: STATUS_COLORS[s]?.color,
                   }))}
-                  onChange={setStatus}
+                  onChange={updateStatus}
                 />
               </div>
 
@@ -112,7 +185,7 @@ export const NewItemModal: React.FC = () => {
                     label: p,
                     dotColor: PRIORITY_COLORS[p],
                   }))}
-                  onChange={setPriority}
+                  onChange={updatePriority}
                 />
               </div>
 
@@ -123,7 +196,7 @@ export const NewItemModal: React.FC = () => {
                   size="sm"
                   value={category}
                   options={CATEGORIES.map((c) => ({ value: c, label: c }))}
-                  onChange={setCategory}
+                  onChange={updateCategory}
                 />
               </div>
 
@@ -134,24 +207,24 @@ export const NewItemModal: React.FC = () => {
                   size="sm"
                   value={moduleName}
                   options={moduleOptions}
-                  onChange={setModuleName}
+                  onChange={updateModule}
                   creatable
                   createPlaceholder="New module..."
                   onCreateOption={(name) => {
                     addModule(name);
-                    setModuleName(name);
+                    updateModule(name);
                   }}
                 />
               </div>
 
               <div className="modal-prop-field">
-                <span className="modal-prop-label">Due Date</span>
+                <span className="modal-prop-label">Completed Date</span>
                 <DatePicker
                   fullWidth
                   size="sm"
                   align="right"
-                  value={dueDate}
-                  onChange={setDueDate}
+                  value={completedDate}
+                  onChange={setCompletedDate}
                   placeholder="Select date"
                 />
               </div>

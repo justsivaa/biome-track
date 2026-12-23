@@ -197,6 +197,7 @@ export const api = {
     dueDate?: string | null;
     estimateHours?: number | null;
     remarks?: string;
+    codePrefix?: string;
   }): Promise<TrackerItem> {
     if (isTauriRuntime()) return invoke("create_item", { payload });
     const db = loadLocalDb();
@@ -214,7 +215,16 @@ export const api = {
       id: uid(),
       projectId: payload.projectId,
       seqNo,
-      code: `${proj?.key || "TSK"}-${String(seqNo).padStart(3, "0")}`,
+      code: (() => {
+        const pref = (payload.codePrefix?.trim().toUpperCase() || proj?.key || "TSK");
+        const maxNum = db.items
+          .filter((i) => i.projectId === payload.projectId && i.code.startsWith(`${pref}-`))
+          .reduce((m, i) => {
+            const n = parseInt(i.code.split("-").pop() || "0", 10);
+            return Number.isNaN(n) ? m : Math.max(m, n);
+          }, 0);
+        return `${pref}-${String(maxNum + 1).padStart(3, "0")}`;
+      })(),
       title: cleanTitle,
       feedback: payload.feedback.trim(),
       category: payload.category,
@@ -358,14 +368,43 @@ export const api = {
     saveLocalDb(db);
   },
 
-  async renameModule(projectId: string, oldName: string, newName: string): Promise<void> {
-    if (isTauriRuntime()) return invoke("rename_module", { projectId, oldName, newName });
+  async renameModule(
+    projectId: string,
+    oldName: string,
+    newName: string,
+    codePrefix?: string
+  ): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("rename_module", {
+        projectId,
+        oldName,
+        newName,
+        codePrefix: codePrefix !== undefined ? codePrefix : null,
+      });
+    }
     const db = loadLocalDb();
+    const proj = db.projects.find((p) => p.id === projectId);
     const now = new Date().toISOString();
-    for (const it of db.items) {
-      if (it.projectId === projectId && it.module === oldName) {
-        it.module = newName.trim();
-        it.updatedAt = now;
+    const matched = db.items
+      .filter((i) => i.projectId === projectId && i.module === oldName)
+      .sort((a, b) => a.seqNo - b.seqNo);
+    const targetPrefix =
+      codePrefix !== undefined
+        ? codePrefix.trim().toUpperCase() || proj?.key || "TSK"
+        : null;
+    const codeMap = new Map<string, string>();
+    matched.forEach((it, idx) => {
+      it.module = newName.trim();
+      it.updatedAt = now;
+      if (targetPrefix) {
+        it.code = `${targetPrefix}-${String(idx + 1).padStart(3, "0")}`;
+        codeMap.set(it.id, it.code);
+      }
+    });
+    if (codeMap.size > 0) {
+      for (const act of db.activity) {
+        const updated = codeMap.get(act.itemId);
+        if (updated) act.itemCode = updated;
       }
     }
     saveLocalDb(db);
@@ -573,7 +612,7 @@ export const api = {
     const items = await api.listItems({ projectId });
     const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = [
-      ["#", "ID", "Task", "Description", "Category", "Priority", "Status", "Area", "Assignee", "Due Date", "Notes"].join(","),
+      ["#", "ID", "Task", "Description", "Category", "Priority", "Status", "Area", "Assignee", "Completed Date", "Notes"].join(","),
       ...items.map((it) =>
         [
           it.seqNo,
