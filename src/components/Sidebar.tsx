@@ -20,6 +20,24 @@ import { useTrackerStore } from "../store/useTrackerStore";
 import { BrandLogo } from "./BrandLogo";
 import { Dropdown } from "./Dropdown";
 
+const LEFT_SIDEBAR_STORAGE_KEY = "biometrack_left_sidebar_w";
+const DEFAULT_SIDEBAR_WIDTH = 244;
+const MIN_SIDEBAR_WIDTH = 200;
+const MAX_SIDEBAR_WIDTH = 420;
+
+function loadSidebarWidth(): number {
+  try {
+    const raw = localStorage.getItem(LEFT_SIDEBAR_STORAGE_KEY);
+    const n = raw ? Number(raw) : DEFAULT_SIDEBAR_WIDTH;
+    if (!Number.isNaN(n) && n >= MIN_SIDEBAR_WIDTH && n <= MAX_SIDEBAR_WIDTH) {
+      return n;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_SIDEBAR_WIDTH;
+}
+
 export const Sidebar: React.FC = () => {
   const {
     projects,
@@ -63,6 +81,58 @@ export const Sidebar: React.FC = () => {
   const [renamingMod, setRenamingMod] = useState<string | null>(null);
   const [modRenameText, setModRenameText] = useState("");
   const [modRenamePrefix, setModRenamePrefix] = useState("");
+
+  // Adjustable left sidebar width
+  const [sidebarWidth, setSidebarWidth] = useState<number>(loadSidebarWidth);
+  const [isResizing, setIsResizing] = useState(false);
+  const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
+
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const st = resizeRef.current;
+      if (!st) return;
+      const next = Math.min(
+        MAX_SIDEBAR_WIDTH,
+        Math.max(MIN_SIDEBAR_WIDTH, Math.round(st.startW + (e.clientX - st.startX)))
+      );
+      setSidebarWidth(next);
+    };
+
+    const onPointerUp = () => {
+      setIsResizing(false);
+      resizeRef.current = null;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [isResizing]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEFT_SIDEBAR_STORAGE_KEY, String(sidebarWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarWidth]);
+
+  const startResize = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    resizeRef.current = { startX: e.clientX, startW: sidebarWidth };
+    setIsResizing(true);
+  };
 
   // Pointer-based drag-to-reorder (works reliably in Tauri WebView2 & browsers)
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -270,7 +340,17 @@ export const Sidebar: React.FC = () => {
   }
 
   return (
-    <aside className="sidebar">
+    <aside
+      className={`sidebar ${isResizing ? "resizing" : ""}`}
+      style={{ width: sidebarWidth, minWidth: sidebarWidth }}
+    >
+      <div
+        className={`sidebar-resizer ${isResizing ? "active" : ""}`}
+        onPointerDown={startResize}
+        onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
+        title="Drag to resize sidebar (double-click to reset)"
+      />
+
       <div className="sidebar-header" data-tauri-drag-region>
         <div className="brand-mark" data-tauri-drag-region>
           <BrandLogo size={24} />

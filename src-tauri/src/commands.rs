@@ -892,47 +892,101 @@ pub fn delete_comment(state: State<'_, AppState>, comment_id: String) -> Result<
     Ok(())
 }
 
-#[tauri::command]
-pub fn add_attachment(
-    state: State<'_, AppState>,
-    item_id: String,
-    source_path: String,
-) -> Result<Attachment, String> {
-    let src = PathBuf::from(&source_path);
-    let file_name = src
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| "Invalid file name".to_string())?
-        .to_string();
+fn sanitize_folder_segment(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "task".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
 
-    let bytes = fs::read(&src).map_err(|e| format!("Could not read file: {}", e))?;
+fn unique_dest_path(dir: &std::path::Path, file_name: &str) -> PathBuf {
+    let candidate = dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = std::path::Path::new(file_name);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| format!(".{}", e))
+        .unwrap_or_default();
+    for i in 1..10000 {
+        let next = dir.join(format!("{} ({}){}", stem, i, ext));
+        if !next.exists() {
+            return next;
+        }
+    }
+    dir.join(format!("{}-{}{}", stem, Uuid::new_v4(), ext))
+}
+
+fn store_single_file(
+    conn: &Connection,
+    attachments_root: &std::path::Path,
+    item_id: &str,
+    item_folder_name: &str,
+    src: &std::path::Path,
+    rel_display_name: &str,
+    rel_disk_path: Option<&std::path::Path>,
+) -> Result<Attachment, String> {
+    let bytes = fs::read(src).map_err(|e| format!("Could not read file {}: {}", src.display(), e))?;
     let size_bytes = bytes.len() as i64;
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
     let sha256 = hex::encode(hasher.finalize());
 
-    let ext = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| format!(".{}", e))
-        .unwrap_or_default();
-    let dest = state.attachments_dir.join(format!("{}{}", sha256, ext));
-    if !dest.exists() {
-        fs::write(&dest, &bytes).map_err(|e| format!("Failed to store attachment: {}", e))?;
-    }
+    let task_dir = attachments_root.join(sanitize_folder_segment(item_folder_name));
+    let dest = if let Some(rel_path) = rel_disk_path {
+        let target = task_dir.join(rel_path);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create folder structure: {}", e))?;
+        }
+        if target.exists() {
+            let parent = target.parent().unwrap_or(&task_dir);
+            let fname = target
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("file");
+            unique_dest_path(parent, fname)
+        } else {
+            target
+        }
+    } else {
+        fs::create_dir_all(&task_dir)
+            .map_err(|e| format!("Failed to create attachments folder: {}", e))?;
+        let fname = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "Invalid file name".to_string())?;
+        unique_dest_path(&task_dir, fname)
+    };
+
+    fs::write(&dest, &bytes).map_err(|e| format!("Failed to store attachment: {}", e))?;
 
     let stored_path = dest.to_string_lossy().to_string();
     let att = Attachment {
         id: Uuid::new_v4().to_string(),
-        item_id,
-        file_name,
+        item_id: item_id.to_string(),
+        file_name: rel_display_name.to_string(),
         stored_path,
         size_bytes,
         sha256,
         created_at: Utc::now().to_rfc3339(),
     };
 
-    let conn = state.pool.get().map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO attachments (id, item_id, file_name, stored_path, size_bytes, sha256, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -950,11 +1004,222 @@ pub fn add_attachment(
     Ok(att)
 }
 
+fn collect_files_recursively(
+    base_dir: &std::path::Path,
+    current_dir: &std::path::Path,
+    out: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(current_dir)
+        .map_err(|e| format!("Could not read folder {}: {}", current_dir.display(), e))?;
+    let mut items: Vec<_> = entries.filter_map(Result::ok).collect();
+    items.sort_by_key(|e| e.file_name());
+
+    for entry in items {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.eq_ignore_ascii_case("Thumbs.db")
+            || name.eq_ignore_ascii_case("desktop.ini")
+            || name == ".DS_Store"
+        {
+            continue;
+        }
+        if path.is_dir() {
+            collect_files_recursively(base_dir, &path, out)?;
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(base_dir)
+                .map_err(|e| e.to_string())?
+                .to_path_buf();
+            out.push((path, rel));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn add_attachment(
+    state: State<'_, AppState>,
+    item_id: String,
+    source_path: String,
+) -> Result<Attachment, String> {
+    let conn = state.pool.get().map_err(|e| e.to_string())?;
+    let item = fetch_item_by_id(&conn, &item_id)?;
+    let src = PathBuf::from(&source_path);
+    let file_name = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Invalid file name".to_string())?
+        .to_string();
+    store_single_file(
+        &conn,
+        &state.attachments_dir,
+        &item_id,
+        &item.code,
+        &src,
+        &file_name,
+        None,
+    )
+}
+
+#[tauri::command]
+pub fn add_attachments(
+    state: State<'_, AppState>,
+    item_id: String,
+    source_paths: Vec<String>,
+) -> Result<Vec<Attachment>, String> {
+    let conn = state.pool.get().map_err(|e| e.to_string())?;
+    let item = fetch_item_by_id(&conn, &item_id)?;
+    let mut added = Vec::new();
+    for source_path in source_paths {
+        let src = PathBuf::from(&source_path);
+        if !src.is_file() {
+            continue;
+        }
+        let file_name = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "Invalid file name".to_string())?
+            .to_string();
+        let att = store_single_file(
+            &conn,
+            &state.attachments_dir,
+            &item_id,
+            &item.code,
+            &src,
+            &file_name,
+            None,
+        )?;
+        added.push(att);
+    }
+    Ok(added)
+}
+
+#[tauri::command]
+pub fn add_folder_attachment(
+    state: State<'_, AppState>,
+    item_id: String,
+    folder_path: String,
+) -> Result<Vec<Attachment>, String> {
+    let conn = state.pool.get().map_err(|e| e.to_string())?;
+    let item = fetch_item_by_id(&conn, &item_id)?;
+    let folder = PathBuf::from(&folder_path);
+    if !folder.is_dir() {
+        return Err("Selected path is not a folder".to_string());
+    }
+    let root_name = folder
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Folder")
+        .to_string();
+
+    let mut files = Vec::new();
+    collect_files_recursively(&folder, &folder, &mut files)?;
+    if files.is_empty() {
+        return Err("Selected folder contains no files".to_string());
+    }
+
+    let mut added = Vec::new();
+    for (abs_path, rel_inside_folder) in files {
+        let rel_with_root = PathBuf::from(&root_name).join(&rel_inside_folder);
+        let display_name = rel_with_root
+            .to_string_lossy()
+            .replace('\\', "/");
+        let att = store_single_file(
+            &conn,
+            &state.attachments_dir,
+            &item_id,
+            &item.code,
+            &abs_path,
+            &display_name,
+            Some(&rel_with_root),
+        )?;
+        added.push(att);
+    }
+    Ok(added)
+}
+
+#[tauri::command]
+pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    let existing = if target.exists() {
+        target
+    } else if let Some(parent) = target.parent().filter(|p| p.exists()) {
+        parent.to_path_buf()
+    } else {
+        return Err("Attachment file or folder not found on disk".to_string());
+    };
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let path_str = existing.to_string_lossy().replace('/', "\\");
+        if existing.is_dir() {
+            std::process::Command::new("explorer")
+                .arg(&path_str)
+                .spawn()
+                .map_err(|e| format!("Failed to open File Explorer: {}", e))?;
+        } else {
+            std::process::Command::new("explorer")
+                .raw_arg(format!("/select,\"{}\"", path_str))
+                .spawn()
+                .map_err(|e| format!("Failed to open File Explorer: {}", e))?;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&existing)
+            .spawn()
+            .map_err(|e| format!("Failed to open Finder: {}", e))?;
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let dir = if existing.is_dir() {
+            existing
+        } else {
+            existing.parent().unwrap_or(&existing).to_path_buf()
+        };
+        std::process::Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open file manager: {}", e))?;
+    }
+
+    Ok(())
+}
+
 #[tauri::command]
 pub fn delete_attachment(state: State<'_, AppState>, attachment_id: String) -> Result<(), String> {
     let conn = state.pool.get().map_err(|e| e.to_string())?;
+    let stored_path: Option<String> = conn
+        .query_row(
+            "SELECT stored_path FROM attachments WHERE id = ?1",
+            params![attachment_id],
+            |r| r.get(0),
+        )
+        .ok();
+
     conn.execute("DELETE FROM attachments WHERE id = ?1", params![attachment_id])
         .map_err(|e| e.to_string())?;
+
+    if let Some(path_str) = stored_path {
+        let remaining: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM attachments WHERE stored_path = ?1",
+                params![path_str],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if remaining == 0 {
+            let p = PathBuf::from(&path_str);
+            if p.starts_with(&state.attachments_dir) && p.is_file() {
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
     Ok(())
 }
 

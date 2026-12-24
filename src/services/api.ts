@@ -511,13 +511,30 @@ export const api = {
     return com;
   },
 
-  async pickAndAddAttachment(itemId: string): Promise<Attachment | null> {
+  async pickAndAddAttachments(itemId: string): Promise<Attachment[]> {
     if (!isTauriRuntime()) {
       throw new Error("File attachments require the native desktop app.");
     }
-    const selected = await open({ multiple: false });
-    if (!selected || Array.isArray(selected)) return null;
-    return invoke("add_attachment", { itemId, sourcePath: selected });
+    const selected = await open({ multiple: true });
+    if (!selected) return [];
+    const paths = Array.isArray(selected) ? selected : [selected];
+    if (paths.length === 0) return [];
+    return invoke("add_attachments", { itemId, sourcePaths: paths });
+  },
+
+  async pickAndAddFolder(itemId: string): Promise<Attachment[]> {
+    if (!isTauriRuntime()) {
+      throw new Error("Folder attachments require the native desktop app.");
+    }
+    const selected = await open({ directory: true, multiple: false });
+    if (!selected || Array.isArray(selected)) return [];
+    return invoke("add_folder_attachment", { itemId, folderPath: selected });
+  },
+
+  async revealAttachment(path: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("reveal_in_explorer", { path });
+    }
   },
 
   async openAttachment(path: string): Promise<void> {

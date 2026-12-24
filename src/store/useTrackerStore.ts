@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../services/api";
 import { CATEGORIES, PRIORITIES, STATUSES } from "../types/models";
+import { nowDateTime, type TimeFormatOption } from "../utils/dateFormat";
 import type {
   AnalyticsSummary,
   GroupByOption,
@@ -14,6 +15,7 @@ import type {
 
 export type FontOption = "Inter" | "Plus Jakarta Sans" | "IBM Plex Sans" | "System" | "JetBrains Mono";
 export type ScaleOption = "sm" | "md" | "lg" | "xl";
+export type { TimeFormatOption };
 
 const FONT_MAP: Record<FontOption, string> = {
   Inter: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
@@ -31,11 +33,7 @@ const SCALE_MAP: Record<ScaleOption, string> = {
 };
 
 function todayIsoDate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return nowDateTime();
 }
 
 function applyAppearance(prefs: AppPreferences) {
@@ -61,6 +59,7 @@ interface AppPreferences {
   density: RowDensity;
   fontFamily: FontOption;
   appScale: ScaleOption;
+  timeFormat: TimeFormatOption;
 }
 
 export interface ConfirmDialogState {
@@ -230,6 +229,7 @@ const loadPrefs = (): AppPreferences => {
     density: "comfortable",
     fontFamily: "Inter",
     appScale: "md",
+    timeFormat: "12h",
   };
   try {
     const raw = localStorage.getItem("biometrack_prefs_v1");

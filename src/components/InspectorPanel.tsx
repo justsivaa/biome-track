@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckSquare,
-  ExternalLink,
+  FolderOpen,
+  FolderPlus,
   History,
-  MessageSquare,
   Minus,
   Paperclip,
   Plus,
+  RotateCcw,
+  Save,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { api } from "../services/api";
@@ -16,8 +19,27 @@ import {
   PRIORITY_COLORS,
   STATUS_COLORS,
 } from "../types/models";
+import { formatDateTime } from "../utils/dateFormat";
 import { DatePicker } from "./DatePicker";
 import { Dropdown } from "./Dropdown";
+
+const RIGHT_SIDEBAR_STORAGE_KEY = "biometrack_right_sidebar_w";
+const DEFAULT_INSPECTOR_WIDTH = 420;
+const MIN_INSPECTOR_WIDTH = 320;
+const MAX_INSPECTOR_WIDTH = 720;
+
+function loadInspectorWidth(): number {
+  try {
+    const raw = localStorage.getItem(RIGHT_SIDEBAR_STORAGE_KEY);
+    const n = raw ? Number(raw) : DEFAULT_INSPECTOR_WIDTH;
+    if (!Number.isNaN(n) && n >= MIN_INSPECTOR_WIDTH && n <= MAX_INSPECTOR_WIDTH) {
+      return n;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_INSPECTOR_WIDTH;
+}
 
 export const InspectorPanel: React.FC = () => {
   const {
@@ -25,6 +47,7 @@ export const InspectorPanel: React.FC = () => {
     selectItem,
     updateItem,
     deleteItem,
+    prefs,
     modules,
     statuses,
     priorities,
@@ -38,18 +61,132 @@ export const InspectorPanel: React.FC = () => {
   const [remarks, setRemarks] = useState("");
   const [estimate, setEstimate] = useState("");
   const [newSubtask, setNewSubtask] = useState("");
-  const [newComment, setNewComment] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Adjustable right sidebar width
+  const [panelWidth, setPanelWidth] = useState<number>(loadInspectorWidth);
+  const [isResizing, setIsResizing] = useState(false);
+  const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
 
   useEffect(() => {
     if (!selectedDetails) return;
     const it = selectedDetails.item;
     setTaskText(it.feedback || it.title);
-    setRemarks(it.remarks);
+    setRemarks(it.remarks || "");
     setEstimate(it.estimateHours != null ? String(it.estimateHours) : "");
   }, [selectedDetails?.item.id, selectedDetails?.item.updatedAt]);
 
-  if (!selectedDetails) return null;
-  const { item, subtasks, comments, attachments, activity } = selectedDetails;
+  // Pointer-event drag resize for right sidebar
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const st = resizeRef.current;
+      if (!st) return;
+      const next = Math.min(
+        MAX_INSPECTOR_WIDTH,
+        Math.max(MIN_INSPECTOR_WIDTH, Math.round(st.startW + (st.startX - e.clientX)))
+      );
+      setPanelWidth(next);
+    };
+
+    const onPointerUp = () => {
+      setIsResizing(false);
+      resizeRef.current = null;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [isResizing]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RIGHT_SIDEBAR_STORAGE_KEY, String(panelWidth));
+    } catch {
+      // ignore storage errors
+    }
+  }, [panelWidth]);
+
+  const item = selectedDetails?.item;
+  const origTask = item ? item.feedback || item.title : "";
+  const origRemarks = item ? item.remarks || "" : "";
+  const origEstimate = item && item.estimateHours != null ? String(item.estimateHours) : "";
+
+  const isDirty = Boolean(
+    item &&
+      (taskText !== origTask || remarks !== origRemarks || estimate !== origEstimate)
+  );
+
+  const handleSaveChanges = useCallback(async () => {
+    if (!item || !isDirty || saving) return;
+    const patch: Record<string, unknown> = {};
+
+    if (taskText !== origTask) {
+      const trimmed = taskText.trim();
+      if (!trimmed) {
+        notify("Task description cannot be empty");
+        return;
+      }
+      const firstLine =
+        trimmed
+          .split("\n")
+          .find((l) => l.trim().length > 0)
+          ?.trim()
+          .slice(0, 84) || trimmed.slice(0, 84);
+      patch.feedback = trimmed;
+      patch.title = firstLine;
+    }
+
+    if (remarks !== origRemarks) {
+      patch.remarks = remarks;
+    }
+
+    if (estimate !== origEstimate) {
+      const parsed = estimate.trim() === "" ? null : parseFloat(estimate);
+      patch.estimateHours = parsed !== null && !Number.isNaN(parsed) ? parsed : null;
+    }
+
+    if (Object.keys(patch).length === 0) return;
+    setSaving(true);
+    try {
+      await updateItem(item.id, patch);
+      notify("Changes saved");
+    } finally {
+      setSaving(false);
+    }
+  }, [item, isDirty, saving, taskText, origTask, remarks, origRemarks, estimate, origEstimate, updateItem, notify]);
+
+  const handleDiscardChanges = () => {
+    setTaskText(origTask);
+    setRemarks(origRemarks);
+    setEstimate(origEstimate);
+  };
+
+  // Ctrl+S / Cmd+S shortcut to save inspector edits
+  useEffect(() => {
+    if (!isDirty) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void handleSaveChanges();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDirty, handleSaveChanges]);
+
+  if (!selectedDetails || !item) return null;
+  const { subtasks, attachments, activity } = selectedDetails;
 
   const commitField = (patch: Record<string, unknown>) => {
     void updateItem(item.id, patch);
@@ -73,20 +210,32 @@ export const InspectorPanel: React.FC = () => {
     await selectItem(item.id);
   };
 
-  const handleAddComment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newComment.trim()) return;
-    await api.addComment(item.id, "Team", newComment.trim());
-    setNewComment("");
-    await selectItem(item.id);
+  const handleAddAttachments = async () => {
+    try {
+      const added = await api.pickAndAddAttachments(item.id);
+      if (added.length > 0) {
+        await selectItem(item.id);
+        notify(
+          added.length === 1
+            ? `Attached ${added[0].fileName}`
+            : `Attached ${added.length} files`
+        );
+      }
+    } catch (err) {
+      notify(String(err));
+    }
   };
 
-  const handleAddAttachment = async () => {
+  const handleAddFolder = async () => {
     try {
-      const added = await api.pickAndAddAttachment(item.id);
-      if (added) {
+      const added = await api.pickAndAddFolder(item.id);
+      if (added.length > 0) {
         await selectItem(item.id);
-        notify(`Attached ${added.fileName}`);
+        notify(
+          added.length === 1
+            ? `Attached folder (1 file)`
+            : `Attached folder (${added.length} files)`
+        );
       }
     } catch (err) {
       notify(String(err));
@@ -102,13 +251,54 @@ export const InspectorPanel: React.FC = () => {
     });
   };
 
+  const startResize = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    resizeRef.current = { startX: e.clientX, startW: panelWidth };
+    setIsResizing(true);
+  };
+
   return (
-    <aside className="inspector">
+    <aside
+      className={`inspector ${isResizing ? "resizing" : ""}`}
+      style={{ width: panelWidth, minWidth: panelWidth }}
+    >
+      <div
+        className={`inspector-resizer ${isResizing ? "active" : ""}`}
+        onPointerDown={startResize}
+        onDoubleClick={() => setPanelWidth(DEFAULT_INSPECTOR_WIDTH)}
+        title="Drag to resize panel (double-click to reset)"
+      />
+
       <div className="inspector-header">
         <span className="mono" style={{ fontWeight: 600, fontSize: 12.5 }}>
           {item.code}
         </span>
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          {isDirty && (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ height: 26, padding: "0 8px", fontSize: 11.5 }}
+                onClick={handleDiscardChanges}
+                disabled={saving}
+                title="Discard unsaved edits"
+              >
+                <RotateCcw size={12} /> Discard
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ height: 26, padding: "0 10px", fontSize: 11.5 }}
+                onClick={() => void handleSaveChanges()}
+                disabled={saving}
+                title="Save changes (Ctrl+S)"
+              >
+                <Save size={12} /> {saving ? "Saving..." : "Save"}
+              </button>
+            </>
+          )}
           <button
             className="btn btn-ghost btn-icon"
             onClick={handleDelete}
@@ -126,27 +316,24 @@ export const InspectorPanel: React.FC = () => {
         </div>
       </div>
 
+      {isDirty && (
+        <div className="inspector-save-banner">
+          <span>You have unsaved changes</span>
+          <span className="mono" style={{ fontSize: 10.5, opacity: 0.75 }}>
+            Ctrl+S
+          </span>
+        </div>
+      )}
+
       <div className="inspector-body">
         <div className="field-group">
           <label className="field-label">Task</label>
           <textarea
             className="textarea-field"
-            style={{ minHeight: 96, fontSize: 13.5, fontWeight: 450 }}
+            style={{ minHeight: 144, fontSize: 13.5, fontWeight: 450 }}
             placeholder="Write task details..."
             value={taskText}
             onChange={(e) => setTaskText(e.target.value)}
-            onBlur={() => {
-              const trimmed = taskText.trim();
-              if (trimmed && trimmed !== item.feedback) {
-                const firstLine =
-                  trimmed
-                    .split("\n")
-                    .find((l) => l.trim().length > 0)
-                    ?.trim()
-                    .slice(0, 84) || trimmed.slice(0, 84);
-                commitField({ feedback: trimmed, title: firstLine });
-              }
-            }}
           />
         </div>
 
@@ -209,11 +396,25 @@ export const InspectorPanel: React.FC = () => {
             />
           </div>
           <div className="prop-row">
+            <span className="prop-label">Created Date</span>
+            <span
+              className="mono"
+              style={{
+                fontSize: 12,
+                color: "var(--text-secondary)",
+                padding: "4px 2px",
+              }}
+            >
+              {formatDateTime(item.createdAt, prefs.timeFormat)}
+            </span>
+          </div>
+          <div className="prop-row">
             <span className="prop-label">Completed Date</span>
             <DatePicker
               fullWidth
               size="sm"
               align="right"
+              placeholder="Completed date"
               value={item.dueDate}
               onChange={(v) => commitField({ dueDate: v })}
             />
@@ -242,10 +443,6 @@ export const InspectorPanel: React.FC = () => {
                 placeholder="0.0"
                 value={estimate}
                 onChange={(e) => setEstimate(e.target.value)}
-                onBlur={() => {
-                  const parsed = estimate === "" ? null : parseFloat(estimate);
-                  commitField({ estimateHours: Number.isNaN(parsed) ? null : parsed });
-                }}
               />
               <button
                 type="button"
@@ -268,13 +465,10 @@ export const InspectorPanel: React.FC = () => {
           <label className="field-label">Notes</label>
           <textarea
             className="textarea-field"
-            style={{ minHeight: 58 }}
+            style={{ minHeight: 156 }}
             placeholder="Additional notes..."
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
-            onBlur={() => {
-              if (remarks !== item.remarks) commitField({ remarks });
-            }}
           />
         </div>
 
@@ -328,99 +522,6 @@ export const InspectorPanel: React.FC = () => {
         <div className="divider" />
 
         <div className="field-group">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <label className="field-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <Paperclip size={12} /> Attachments ({attachments.length})
-            </label>
-            <button className="btn" style={{ height: 25, fontSize: 11.5 }} onClick={handleAddAttachment}>
-              <Plus size={12} /> Attach
-            </button>
-          </div>
-          {attachments.map((att) => (
-            <div
-              key={att.id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "6px 8px",
-                borderRadius: 6,
-                border: "1px solid var(--border-hairline)",
-                background: "var(--bg-canvas)",
-              }}
-            >
-              <span style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {att.fileName}
-              </span>
-              <div style={{ display: "flex", gap: 4 }}>
-                <button
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 22, height: 22 }}
-                  onClick={() => void api.openAttachment(att.storedPath)}
-                >
-                  <ExternalLink size={12} />
-                </button>
-                <button
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 22, height: 22 }}
-                  onClick={() =>
-                    askConfirm({
-                      title: "Delete Attachment",
-                      message: `Remove "${att.fileName}" from ${item.code}?`,
-                      confirmLabel: "Remove",
-                      onConfirm: async () => {
-                        await api.deleteAttachment(att.id);
-                        await selectItem(item.id);
-                      },
-                    })
-                  }
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="divider" />
-
-        <div className="field-group">
-          <label className="field-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <MessageSquare size={12} /> Comments ({comments.length})
-          </label>
-          <form onSubmit={handleAddComment} style={{ display: "flex", gap: 6 }}>
-            <input
-              className="input-field input-compact"
-              placeholder="Write a comment..."
-              value={newComment}
-              onChange={(e) => setNewComment(e.target.value)}
-            />
-            <button type="submit" className="btn" style={{ height: 30 }}>
-              Post
-            </button>
-          </form>
-          {comments.map((c) => (
-            <div className="comment-card" key={c.id}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  fontSize: 11,
-                  color: "var(--text-muted)",
-                  marginBottom: 3,
-                }}
-              >
-                <strong>{c.author}</strong>
-                <span className="mono">{c.createdAt.slice(0, 16).replace("T", " ")}</span>
-              </div>
-              <div style={{ fontSize: 12.5 }}>{c.body}</div>
-            </div>
-          ))}
-        </div>
-
-        <div className="divider" />
-
-        <div className="field-group">
           <label className="field-label" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <History size={12} /> Activity
           </label>
@@ -428,14 +529,102 @@ export const InspectorPanel: React.FC = () => {
             <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No activity yet.</div>
           ) : (
             activity.map((a) => (
-              <div key={a.id} style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
+              <div key={a.id} style={{ fontSize: 11.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
                 <span className="mono" style={{ color: "var(--text-faint)", marginRight: 6 }}>
-                  {a.createdAt.slice(0, 10)}
+                  {formatDateTime(a.createdAt, prefs.timeFormat)}
                 </span>
                 {a.action} <strong>{a.fieldName}</strong>
                 {a.oldValue ? `: ${a.oldValue} → ${a.newValue}` : `: ${a.newValue}`}
               </div>
             ))
+          )}
+        </div>
+
+        <div className="divider" />
+
+        {/* Attachments Section at Bottom with Dedicated Design & Space */}
+        <div className="attachments-section">
+          <div className="attachments-header">
+            <label className="field-label" style={{ display: "flex", alignItems: "center", gap: 6, margin: 0 }}>
+              <Paperclip size={12} /> Attachments ({attachments.length})
+            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 27, padding: "0 9px", fontSize: 11.5 }}
+                onClick={handleAddAttachments}
+                title="Attach one or more files"
+              >
+                <Upload size={12} /> Files
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ height: 27, padding: "0 9px", fontSize: 11.5 }}
+                onClick={handleAddFolder}
+                title="Attach an entire folder with its file structure"
+              >
+                <FolderPlus size={12} /> Folder
+              </button>
+            </div>
+          </div>
+
+          {attachments.length === 0 ? (
+            <button
+              type="button"
+              className="attachments-empty"
+              onClick={handleAddAttachments}
+            >
+              <Paperclip size={14} />
+              <span>No files attached yet — attach files or a folder</span>
+            </button>
+          ) : (
+            <div className="attachments-list">
+              {attachments.map((att) => (
+                <div key={att.id} className="attachment-row">
+                  <div
+                    className="attachment-info"
+                    style={{ cursor: "pointer" }}
+                    title={`${att.fileName} (click to open file)`}
+                    onClick={() => void api.openAttachment(att.storedPath)}
+                  >
+                    <Paperclip size={12} style={{ color: "var(--text-muted)", flexShrink: 0 }} />
+                    <span className="attachment-name">{att.fileName}</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      style={{ width: 24, height: 24 }}
+                      onClick={() => void api.revealAttachment(att.storedPath)}
+                      title="Show in File Explorer"
+                    >
+                      <FolderOpen size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      style={{ width: 24, height: 24 }}
+                      onClick={() =>
+                        askConfirm({
+                          title: "Delete Attachment",
+                          message: `Remove "${att.fileName}" from ${item.code}?`,
+                          confirmLabel: "Remove",
+                          onConfirm: async () => {
+                            await api.deleteAttachment(att.id);
+                            await selectItem(item.id);
+                          },
+                        })
+                      }
+                      title="Remove attachment"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       </div>

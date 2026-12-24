@@ -182,7 +182,7 @@
 
 .ct-dd-pill {
   height: 25px;
-  padding: 0 9px;
+  padding: 0 7px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 550;
@@ -260,14 +260,20 @@
 
 /* Sidebar */
 .sidebar {
+  position: relative;
   width: 244px;
   min-width: 244px;
+  flex-shrink: 0;
   background: var(--bg-surface);
   border-right: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
   user-select: none;
   transition: width 160ms cubic-bezier(0.2, 0.8, 0.2, 1), min-width 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sidebar.resizing {
+  transition: none !important;
 }
 
 .sidebar.collapsed {
@@ -614,7 +620,8 @@
   z-index: 3;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-hairline);
-  padding: 9px 12px;
+  padding: 9px 7px;
+  white-space: nowrap;
   text-align: left;
   font-size: 10.5px;
   font-weight: 600;
@@ -645,13 +652,13 @@
 }
 
 .data-table tbody td {
-  padding: 11px 12px;
+  padding: 10px 7px;
   vertical-align: top;
   overflow: visible;
 }
 
 .data-table.compact tbody td {
-  padding: 7px 12px;
+  padding: 6px 7px;
 }
 
 .group-row td {
@@ -833,13 +840,19 @@
 
 /* Right Inspector — Refined Linear Property Drawer */
 .inspector {
+  position: relative;
   width: 420px;
   min-width: 420px;
+  flex-shrink: 0;
   background: var(--bg-surface);
   border-left: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.inspector.resizing {
+  transition: none !important;
 }
 
 .inspector-header {
@@ -1930,4 +1943,212 @@ input[type="number"] {
   font-size: 11.5px;
   color: var(--text-muted);
   margin-top: 2px;
+}
+
+/* Patch 17: DatePicker Time Controls */
+.dp-time-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dp-time-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.dp-time-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dp-time-input {
+  width: 36px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+  padding: 0 2px;
+}
+
+.dp-time-input:focus {
+  border-color: var(--border-strong);
+}
+
+.dp-time-colon {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.dp-ampm-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-left: 3px;
+}
+
+.dp-ampm-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 90ms ease, color 90ms ease;
+}
+
+.dp-ampm-btn.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+
+/* ==========================================================================
+   PATCH 18: Resizable Sidebars, Unsaved Changes Banner & Bottom Attachments
+   ========================================================================== */
+
+.sidebar-resizer,
+.inspector-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 25;
+  touch-action: none;
+}
+
+.sidebar-resizer {
+  right: -3px;
+}
+
+.inspector-resizer {
+  left: -3px;
+}
+
+.sidebar-resizer::after,
+.inspector-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer.active::after,
+.inspector-resizer:hover::after,
+.inspector-resizer.active::after {
+  background: var(--accent);
+}
+
+.inspector-save-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.attachments-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  margin-bottom: 8px;
+}
+
+.attachments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.attachments-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 18px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.attachments-empty:hover {
+  background: var(--bg-hover);
+  border-color: var(--text-muted);
+  color: var(--text-primary);
+}
+
+.attachments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.attachment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  transition: border-color 100ms ease, background 100ms ease;
+}
+
+.attachment-row:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.attachment-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.attachment-name {
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

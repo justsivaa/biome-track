@@ -5,6 +5,7 @@ import {
   PRIORITY_COLORS,
   STATUS_COLORS,
 } from "../types/models";
+import { nowDateTime } from "../utils/dateFormat";
 import { DatePicker } from "./DatePicker";
 import { Dropdown } from "./Dropdown";
 
@@ -36,11 +37,7 @@ function saveLastFields(fields: LastTaskFields): void {
 }
 
 function todayIsoDate(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return nowDateTime();
 }
 
 export const NewItemModal: React.FC = () => {
@@ -214,7 +211,7 @@ export const NewItemModal: React.FC = () => {
                 />
               </div>
 
-              <div className="modal-prop-field">
+              <div className="modal-prop-field" style={{ gridColumn: "span 2" }}>
                 <span className="modal-prop-label">Completed Date</span>
                 <DatePicker
                   fullWidth
@@ -222,7 +219,7 @@ export const NewItemModal: React.FC = () => {
                   align="right"
                   value={completedDate}
                   onChange={setCompletedDate}
-                  placeholder="Select date"
+                  placeholder="Completed date"
                 />
               </div>
             </div>

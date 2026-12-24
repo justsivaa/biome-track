@@ -2,7 +2,6 @@ import React, { useMemo, useState } from "react";
 import {
   CheckSquare,
   ListTodo,
-  MessageSquare,
   Paperclip,
   Plus,
   Trash2,
@@ -13,9 +12,17 @@ import {
   STATUS_COLORS,
   type TrackerItem,
 } from "../types/models";
+import { formatDateTime } from "../utils/dateFormat";
 import { Dropdown } from "./Dropdown";
 
-type SortKey = "seqNo" | "category" | "priority" | "status" | "module" | "dueDate";
+type SortKey =
+  | "seqNo"
+  | "category"
+  | "priority"
+  | "status"
+  | "module"
+  | "createdAt"
+  | "dueDate";
 
 export const TableView: React.FC = () => {
   const {
@@ -167,7 +174,7 @@ export const TableView: React.FC = () => {
         <table className={`data-table ${prefs.density === "compact" ? "compact" : ""}`}>
           <thead>
             <tr>
-              <th style={{ width: 42, textAlign: "center" }}>
+              <th style={{ width: 34, textAlign: "center" }}>
                 <input
                   type="checkbox"
                   className="ct-checkbox"
@@ -175,23 +182,26 @@ export const TableView: React.FC = () => {
                   onChange={toggleCheckAll}
                 />
               </th>
-              <th style={{ width: 88 }} onClick={() => handleSort("seqNo")}>
+              <th style={{ width: 76 }} onClick={() => handleSort("seqNo")}>
                 ID {sortKey === "seqNo" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
-              <th style={{ width: "39%" }}>Task</th>
-              <th style={{ width: 114 }} onClick={() => handleSort("category")}>
+              <th>Task</th>
+              <th style={{ width: 82 }} onClick={() => handleSort("category")}>
                 Category {sortKey === "category" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
-              <th style={{ width: 112 }} onClick={() => handleSort("priority")}>
+              <th style={{ width: 92 }} onClick={() => handleSort("priority")}>
                 Priority {sortKey === "priority" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
-              <th style={{ width: 126 }} onClick={() => handleSort("status")}>
+              <th style={{ width: 108 }} onClick={() => handleSort("status")}>
                 Status {sortKey === "status" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
-              <th style={{ width: 122 }} onClick={() => handleSort("module")}>
+              <th style={{ width: 108 }} onClick={() => handleSort("module")}>
                 Module {sortKey === "module" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
-              <th style={{ width: 106 }} onClick={() => handleSort("dueDate")}>
+              <th style={{ width: 142 }} onClick={() => handleSort("createdAt")}>
+                Created Date {sortKey === "createdAt" ? (sortAsc ? "↑" : "↓") : ""}
+              </th>
+              <th style={{ width: 142 }} onClick={() => handleSort("dueDate")}>
                 Completed Date {sortKey === "dueDate" ? (sortAsc ? "↑" : "↓") : ""}
               </th>
             </tr>
@@ -201,7 +211,7 @@ export const TableView: React.FC = () => {
               <React.Fragment key={group.label || "all"}>
                 {group.label && (
                   <tr className="group-row">
-                    <td colSpan={8}>
+                    <td colSpan={9}>
                       {group.label} <span className="mono">({group.rows.length})</span>
                     </td>
                   </tr>
@@ -209,7 +219,10 @@ export const TableView: React.FC = () => {
                 {group.rows.map((item) => {
                   const isSelected = item.id === selectedItemId;
                   const isChecked = checkedIds.includes(item.id);
-                  const stColor = STATUS_COLORS[item.status] || { color: "var(--text-secondary)", bg: "var(--bg-subtle)" };
+                  const stColor = STATUS_COLORS[item.status] || {
+                    color: "var(--text-secondary)",
+                    bg: "var(--bg-subtle)",
+                  };
 
                   return (
                     <tr
@@ -218,7 +231,7 @@ export const TableView: React.FC = () => {
                       onClick={() => void selectItem(item.id)}
                     >
                       <td
-                        style={{ textAlign: "center", paddingTop: 13 }}
+                        style={{ textAlign: "center", paddingTop: 12 }}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -228,25 +241,24 @@ export const TableView: React.FC = () => {
                           onChange={() => toggleChecked(item.id)}
                         />
                       </td>
-                      <td className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                      <td
+                        className="mono"
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--text-muted)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         {item.code}
                       </td>
                       <td>
                         <div className="feedback-cell">{item.feedback || item.title}</div>
-                        {(item.subtaskCount > 0 ||
-                          item.commentCount > 0 ||
-                          item.attachmentCount > 0) && (
+                        {(item.subtaskCount > 0 || item.attachmentCount > 0) && (
                           <div className="feedback-meta">
                             {item.subtaskCount > 0 && (
                               <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
                                 <CheckSquare size={11} />
                                 {item.subtaskDone}/{item.subtaskCount}
-                              </span>
-                            )}
-                            {item.commentCount > 0 && (
-                              <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-                                <MessageSquare size={11} />
-                                {item.commentCount}
                               </span>
                             )}
                             {item.attachmentCount > 0 && (
@@ -292,10 +304,33 @@ export const TableView: React.FC = () => {
                         />
                       </td>
                       <td>
-                        <span className="badge-subtle">{item.module || "General"}</span>
+                        <span
+                          className="badge-subtle"
+                          style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" }}
+                          title={item.module || "General"}
+                        >
+                          {item.module || "General"}
+                        </span>
                       </td>
-                      <td className="mono" style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                        {item.dueDate || "—"}
+                      <td
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          color: "var(--text-muted)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {formatDateTime(item.createdAt, prefs.timeFormat)}
+                      </td>
+                      <td
+                        className="mono"
+                        style={{
+                          fontSize: 11,
+                          color: "var(--text-muted)",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {formatDateTime(item.dueDate, prefs.timeFormat)}
                       </td>
                     </tr>
                   );
@@ -305,7 +340,7 @@ export const TableView: React.FC = () => {
             {items.length === 0 && (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   style={{
                     textAlign: "center",
                     padding: 48,

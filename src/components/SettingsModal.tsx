@@ -230,6 +230,29 @@ export const SettingsModal: React.FC = () => {
                         onChange={(v) => setPrefs({ fontFamily: v as FontOption })}
                       />
                     </div>
+
+                    <div className="setting-row">
+                      <div>
+                        <div className="setting-title">Time Format</div>
+                        <div className="setting-desc">Display completed dates in 12-hour (AM/PM) or 24-hour time</div>
+                      </div>
+                      <div className="segmented-tabs">
+                        <button
+                          type="button"
+                          className={`seg-tab ${(prefs.timeFormat || "12h") === "12h" ? "active" : ""}`}
+                          onClick={() => setPrefs({ timeFormat: "12h" })}
+                        >
+                          12h (AM/PM)
+                        </button>
+                        <button
+                          type="button"
+                          className={`seg-tab ${prefs.timeFormat === "24h" ? "active" : ""}`}
+                          onClick={() => setPrefs({ timeFormat: "24h" })}
+                        >
+                          24h
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
